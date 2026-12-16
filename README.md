@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI Inventory Search
 
-## Getting Started
+Search a school district’s device inventory in plain English. A staff member can narrow a search by school, device model and purchase year in a single question.
 
-First, run the development server:
+**Next.js · TypeScript · Anthropic · Vercel AI SDK · Zod · Prisma · PostgreSQL**
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Try a search
+
+> Show me iPad devices at Lincoln Elementary purchased from 2022 through 2024.
+
+The [sample inventory](prisma/seed.ts) includes two iPads at Lincoln Elementary. The date range rules out the one purchased in 2021.
+
+| Asset tag | Device | Location | Purchased |
+| --- | --- | --- | --- |
+| IP-3004 | iPad 10th Gen | Lincoln Elementary | 2024 |
+
+This is the expected match for the filters below. The web app displays the matching records as JSON.
+
+## How the search works
+
+```mermaid
+flowchart TD
+    A[Search form] -->|Question| B[Next.js API route]
+    B -->|Extract filters| C[Claude Haiku 4.5]
+    C -->|Structured output| D[Zod schema]
+    D -->|Validated fields| E[Prisma query]
+    E --> F[(PostgreSQL)]
+    F -->|Matching devices| B
+    B -->|JSON| A
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The [API route](app/api/ai-search/route.ts) sends the question to Claude. The model supplies four nullable fields, and the application decides how to query the database. For the example above, the expected filters are
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```json
+{
+  "model": "iPad",
+  "location": "Lincoln Elementary",
+  "yearMin": 2022,
+  "yearMax": 2024
+}
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Prisma combines case-insensitive substring matches for model and location with inclusive year bounds. The model never needs the inventory rows to interpret the question.
 
-## Learn More
+**Current limits** — A question with no recognized filters can return every record. A count question still returns a list. Use sample data for demos, and keep identifying information out of prompts.
 
-To learn more about Next.js, take a look at the following resources:
+## Run locally
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Use Node.js 22.12+ or 24, npm, an empty development PostgreSQL database and an Anthropic API key. Live searches make billable model calls.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. Run `npm ci` at the repository root.
+2. Create a local `.env` file with your own values. Keep it out of Git.
 
-## Deploy on Vercel
+   ```dotenv
+   DATABASE_URL="postgresql://user:password@localhost:5432/inventory_demo"
+   ANTHROPIC_API_KEY="your-api-key"
+   ```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+3. Generate the database client, apply the migration and load the 15 sample devices. Run the seed command once per empty database because the asset tags are unique.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```sh
+   npx prisma generate
+   npx prisma migrate deploy
+   npx tsx --env-file=.env prisma/seed.ts
+   npm run dev
+   ```
+
+4. Open [localhost:3000](http://localhost:3000) and enter the example question.
+
+## Explore the code
+
+[Search form](app/page.tsx) · [Filter extraction and query](app/api/ai-search/route.ts) · [Device schema](prisma/schema.prisma) · [Sample data](prisma/seed.ts)
